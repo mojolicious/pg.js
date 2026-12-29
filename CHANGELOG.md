@@ -12,6 +12,8 @@ This package strictly follows [Semantic Versioning](https://semver.org).
     ends the host, like in URLs.
   * Lost database connections no longer cause an uncaught exception. Queries are still rejected, and `Database` objects
     emit the `end` event. To be notified about lost idle connections, use `pg.pool.on('error', ...)`.
+  * The TypeScript types of `results.first` and `results.last` now include `undefined`, for results without rows. To
+    upgrade, check for it, or use `results.first!` if there is always a row.
 
 ### Features
 
@@ -24,6 +26,9 @@ This package strictly follows [Semantic Versioning](https://semver.org).
   * Added `autoMigrate` option and property to `Pg` class.
   * Added support for `search_path` in connection strings.
   * Added `columns` property to `Results` class.
+  * Added support for passing all options with the connection parameters, like `new Pg({host: 'localhost', searchPath:
+    ['foo']})`. Without any arguments the environment variables of PostgreSQL are used, like `PGHOST`.
+  * Improved TypeScript support, with types for all events and an exported `Transaction` type.
 
 ### Bug Fixes
 

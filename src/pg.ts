@@ -1,4 +1,5 @@
 import type {Subscription} from './subscription.ts';
+import type {Transaction} from './transaction.ts';
 import type {SQLGenerator} from '@mojojs/sql';
 import {Base} from './base.ts';
 import {Database} from './database.ts';
@@ -9,7 +10,7 @@ import {throwWithContext} from './util.ts';
 import {urlSplit} from '@mojojs/util';
 import pg from 'pg';
 
-export type PgConfig = string | pg.PoolConfig | Pg;
+export type PgConfig = string | PgOptions | Pg;
 
 export interface PgOptions extends pg.PoolConfig {
   abstract?: SQLGenerator;
@@ -18,7 +19,7 @@ export interface PgOptions extends pg.PoolConfig {
   verboseErrors?: boolean;
 }
 
-export type {Database, Migrations, PubSub, Results, Subscription};
+export type {Database, Migrations, PubSub, Results, Subscription, Transaction};
 
 const DEBUG = process.env.MOJO_PG_DEBUG === '1';
 
@@ -48,7 +49,7 @@ export default class Pg extends Base {
   _migrations: Migrations | undefined;
   _pubsub: PubSub | undefined;
 
-  constructor(config: PgConfig | undefined, options: PgOptions = {}) {
+  constructor(config?: PgConfig, options: PgOptions = {}) {
     super();
 
     if (config instanceof Pg) {
@@ -56,7 +57,7 @@ export default class Pg extends Base {
       this._doNotEnd = true;
     } else {
       const parsedConfig = Pg.parseConfig(config);
-      if (parsedConfig?.searchPath !== undefined) this.searchPath = parsedConfig.searchPath;
+      if (parsedConfig !== undefined) this._configure(parsedConfig);
       const poolConfig: pg.PoolConfig = {allowExitOnIdle: true, ...options, ...parsedConfig};
       const onConnect = poolConfig.onConnect;
 
@@ -75,10 +76,7 @@ export default class Pg extends Base {
       this.pool.on('error', () => {});
     }
 
-    if (options.abstract !== undefined) this.abstract = options.abstract;
-    if (options.autoMigrate !== undefined) this.autoMigrate = options.autoMigrate;
-    if (options.searchPath !== undefined) this.searchPath = options.searchPath;
-    if (options.verboseErrors !== undefined) this.verboseErrors = options.verboseErrors;
+    this._configure(options);
 
     // Convert BIGINT to number (even if not all 64bit are usable)
     pg.types.setTypeParser(20, parseInt);
@@ -203,6 +201,13 @@ export default class Pg extends Base {
   async tables(): Promise<string[]> {
     const db = await this.db();
     return await db.tables().finally(() => db.release());
+  }
+
+  _configure(options: PgOptions): void {
+    if (options.abstract !== undefined) this.abstract = options.abstract;
+    if (options.autoMigrate !== undefined) this.autoMigrate = options.autoMigrate;
+    if (options.searchPath !== undefined) this.searchPath = options.searchPath;
+    if (options.verboseErrors !== undefined) this.verboseErrors = options.verboseErrors;
   }
 
   async _db(): Promise<Database> {

@@ -36,16 +36,16 @@ export class Results<T> extends Array<T> {
   }
 
   /**
-   * Get first returned row.
+   * Get first returned row, or `undefined` if there are none.
    */
-  get first(): T {
+  get first(): T | undefined {
     return this[0];
   }
 
   /**
-   * Get last returned row.
+   * Get last returned row, or `undefined` if there are none.
    */
-  get last(): T {
+  get last(): T | undefined {
     return this[this.length - 1];
   }
 }

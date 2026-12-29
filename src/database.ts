@@ -7,14 +7,8 @@ import {Transaction} from './transaction.ts';
 import {throwWithContext} from './util.ts';
 
 interface DatabaseEvents {
-  end: (this: Database) => void;
-  notification: (this: Database, message: Notification) => void;
-}
-
-declare interface DatabaseEventEmitter {
-  on: <T extends keyof DatabaseEvents>(event: T, listener: DatabaseEvents[T]) => this;
-  once: <T extends keyof DatabaseEvents>(event: T, listener: DatabaseEvents[T]) => this;
-  emit: <T extends keyof DatabaseEvents>(event: T, ...args: Parameters<DatabaseEvents[T]>) => boolean;
+  end: [];
+  notification: [message: Notification];
 }
 
 interface DatabaseOptions {
@@ -39,7 +33,7 @@ const ignoreError = () => {};
 /**
  * PostgreSQL database connection class.
  */
-class Database extends Base implements DatabaseEventEmitter {
+export class Database extends Base<DatabaseEvents> {
   /**
    * PostgreSQL client.
    */
@@ -210,5 +204,3 @@ class Database extends Base implements DatabaseEventEmitter {
     }
   }
 }
-
-export {Database};

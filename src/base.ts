@@ -6,7 +6,7 @@ import {escapeIdentifier, escapeLiteral, SQLGenerator, Statement} from '@mojojs/
 // Generators have no state, so one is enough for everybody
 const DEFAULT_GENERATOR = new SQLGenerator();
 
-export abstract class Base extends EventEmitter {
+export abstract class Base<T extends Record<keyof T, any[]> = any> extends EventEmitter<T> {
   /**
    * SQL generator used by `delete()`, `insert()`, `select()` and `update()`.
    */

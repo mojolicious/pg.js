@@ -74,6 +74,21 @@ test('Connections', async t => {
     await pg2.end();
   });
 
+  await t.test('Options with connection parameters', async () => {
+    const pg = new Pg({database: 'test', autoMigrate: true, searchPath: ['test1'], verboseErrors: false});
+    assert.equal(pg.pool.options.database, 'test');
+    assert.equal(pg.autoMigrate, true);
+    assert.deepEqual(pg.searchPath, ['test1']);
+    assert.equal(pg.verboseErrors, false);
+    await pg.end();
+
+    const pg2 = new Pg();
+    assert.equal(pg2.autoMigrate, false);
+    assert.deepEqual(pg2.searchPath, []);
+    assert.equal(pg2.verboseErrors, true);
+    await pg2.end();
+  });
+
   await t.test('Invalid connection string', () => {
     let result;
     try {

@@ -7,21 +7,15 @@ import {Subscription, type SubscriptionOptions} from './subscription.ts';
 type Callback = (payload: any) => unknown;
 
 interface PubSubEvents {
-  disconnect: (this: PubSub, db: Database) => void;
-  error: (this: PubSub, error: unknown) => void;
-  reconnect: (this: PubSub, db: Database) => void;
-}
-
-declare interface PubSubEventEmitter {
-  on: <T extends keyof PubSubEvents>(event: T, listener: PubSubEvents[T]) => this;
-  once: <T extends keyof PubSubEvents>(event: T, listener: PubSubEvents[T]) => this;
-  emit: <T extends keyof PubSubEvents>(event: T, ...args: Parameters<PubSubEvents[T]>) => boolean;
+  disconnect: [db: Database];
+  error: [error: unknown];
+  reconnect: [db: Database];
 }
 
 /**
  * PostgreSQL publish/subscribe class. Allows many subscribers to share the same database connection.
  */
-class PubSub extends EventEmitter implements PubSubEventEmitter {
+export class PubSub extends EventEmitter<PubSubEvents> {
   /**
    * Time in milliseconds to wait before every attempt to replace a lost connection.
    */
@@ -251,5 +245,3 @@ function parseJSON(payload: string | undefined): any {
     return undefined;
   }
 }
-
-export {PubSub};

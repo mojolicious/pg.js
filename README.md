@@ -23,11 +23,10 @@ for (const row of results) {
   console.log(row.one);
 }
 
-// Multiple queries on the same connection
-const db = await pg.db();
+// Multiple queries on the same connection, which is released automatically at the end of the scope
+await using db = await pg.db();
 const users = await db.query`SELECT * FROM users`;
 const roles = await db.query`SELECT * FROM roles`;
-await db.release();
 ```
 
 Tagged template literals are used everywhere to protect from SQL injection attacks and to make syntax highlighting
@@ -53,28 +52,6 @@ interface User {
 const results = await pg.query<User>`SELECT * FROM users`;
 for (const {id, name} of results) {
   console.log(`${id}: ${name}`);
-}
-```
-
-All APIs are designed to be compatible with
-[explicit resource management](https://github.com/tc39/proposal-explicit-resource-management). And with TypeScript you
-can already use the feature in production.
-
-```js
-// Automatically close all connections at end of scope
-await using pg = new Pg('postgres://user:password@localhost:5432/database');
-
-// Automatically release database connection back into the pool for reuse at end of scope
-await using db = await pg.db();
-
-// Automatically roll back transaction if an exception is thrown before `tx.commit()` has been called
-try {
-  await using tx = await db.begin();
-  await db.query`INSERT INTO users (name) VALUES ('sri')`;
-  await db.query`this_is_an_error`;
-  await tx.commit();
-} catch (e) {
-  console.warn('Something went wrong with the transaction');
 }
 ```
 
@@ -155,31 +132,60 @@ import {SQLGenerator} from '@mojojs/sql';
 const pg = new Pg('postgres://localhost/database', {abstract: new SQLGenerator({nameSep: ''})});
 ```
 
-### Transactions
+### Resource management
 
-It's best to use `try`/`finally` blocks whenever you dequeue a connection with `pg.db()`, to ensure efficient resource
-management.
+All APIs support [explicit resource management](https://github.com/tc39/proposal-explicit-resource-management), so with
+`await using` everything is cleaned up automatically at the end of the scope, even if there was an exception.
+
+```js
+// Close all connections
+await using pg = new Pg('postgres://user:password@localhost:5432/database');
+
+// Release database connection back into the pool for reuse
+await using db = await pg.db();
+
+// Unsubscribe from channel
+await using sub = await pg.pubsub.subscribe('news');
+```
+
+The syntax requires Node.js 24 (or newer), or code that is compiled with TypeScript. For Node.js 22 there are methods
+you can call yourself, preferably in a `finally` block.
 
 ```js
 const db = await pg.db();
 try {
-  const tx = await db.begin();
-
-  try {
-    for (const user of ['Daniel', 'Isabell']) {
-      await db.query`INSERT INTO users (name) VALUES (${user})`;
-    }
-    await tx.commit();
-
-  } finally {
-    await tx.rollback();
-  }
+  await db.query`SELECT * FROM users`;
 } finally {
   await db.release();
 }
 ```
 
-The `tx.rollback()` call does nothing if `tx.commit()` has been called first.
+### Transactions
+
+Transactions are rolled back automatically at the end of the scope, unless `tx.commit()` has been called first.
+
+```js
+await using db = await pg.db();
+await using tx = await db.begin();
+
+for (const user of ['Daniel', 'Isabell']) {
+  await db.query`INSERT INTO users (name) VALUES (${user})`;
+}
+
+await tx.commit();
+```
+
+And without `await using` you can use `tx.rollback()`, which does nothing if `tx.commit()` has been called first.
+
+```js
+const tx = await db.begin();
+try {
+  await db.query`INSERT INTO users (name) VALUES ('Sara')`;
+  await tx.commit();
+} finally {
+  await tx.rollback();
+}
+```
 
 ### Migrations
 
@@ -256,7 +262,7 @@ You can use events as well as async iterators for notifications.
 
 ```js
 // Send notifications
-const db = await pg.db();
+await using db = await pg.db();
 await db.notify('foo', 'just a message');
 
 // Use an iterator to wait for incoming notifications

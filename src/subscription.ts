@@ -60,9 +60,8 @@ export class Subscription<T = any> {
    * for channels with automatic JSON decoding.
    * @example
    * // Wait for just one message
-   * const sub = await pg.pubsub.subscribe('foo');
+   * await using sub = await pg.pubsub.subscribe('foo');
    * const message = await sub.receive();
-   * await sub.close();
    */
   async receive(): Promise<T | undefined> {
     if (this._messages.length > 0) return this._messages.shift();

@@ -40,7 +40,7 @@ export class Migrations {
    * Currently active version.
    */
   async active(): Promise<number> {
-    const db = await this._pg.db();
+    const db = await this._pg._db();
     return await this._active(db).finally(() => db.release());
   }
 
@@ -120,11 +120,14 @@ export class Migrations {
     const hasStep = this._steps.find(step => step.direction === 'up' && step.version === target) !== undefined;
     if (target !== 0 && hasStep === false) throw new Error(`Version ${target} has no migration`);
 
-    const db = await this._pg.db();
+    const db = await this._pg._db();
     try {
       // Already the right version
       if ((await this._active(db)) === target) return;
+
+      // "IF NOT EXISTS" does not protect from other processes creating the same table, the lock is released afterwards
       await db.query`
+        SELECT pg_advisory_xact_lock(hashtext('mojo_migrations'));
         CREATE TABLE IF NOT EXISTS mojo_migrations (
           name    TEXT PRIMARY KEY,
           version BIGINT NOT NULL CHECK (version >= 0)
@@ -143,13 +146,11 @@ export class Migrations {
 
         const sql = this.sqlFor(active, target);
         if (DEBUG) process.stderr.write(`-- Migrate (${active} -> ${target})\n${sql}\n`);
-        const name = db.escapeLiteral(this.name);
-        const migration = db.sqlUnsafe`
-          ${sql}
-          INSERT INTO mojo_migrations (name, version) VALUES (${name}, ${target})
-          ON CONFLICT (name) DO UPDATE SET version = ${target};
+        await db.rawQuery(sql);
+        await db.query`
+          INSERT INTO mojo_migrations (name, version) VALUES (${this.name}, ${target})
+          ON CONFLICT (name) DO UPDATE SET version = EXCLUDED.version
         `;
-        await db.query`${migration}`;
         await tx.commit();
       } finally {
         await tx.rollback();

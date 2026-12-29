@@ -58,6 +58,22 @@ test('Connections', async t => {
     });
   });
 
+  await t.test('Connection string with search path', async () => {
+    assert.deepEqual(Pg.parseConfig('postgresql://a:b@/c?search_path=test1&search_path=test2'), {
+      user: 'a',
+      password: 'b',
+      database: 'c',
+      searchPath: ['test1', 'test2']
+    });
+
+    const pg = new Pg('postgresql:///test?search_path=test1');
+    assert.deepEqual(pg.searchPath, ['test1']);
+    await pg.end();
+    const pg2 = new Pg('postgresql:///test?search_path=test1', {searchPath: ['test2']});
+    assert.deepEqual(pg2.searchPath, ['test2']);
+    await pg2.end();
+  });
+
   await t.test('Invalid connection string', () => {
     let result;
     try {
@@ -66,5 +82,7 @@ test('Connections', async t => {
       result = error;
     }
     assert.match(result.message, /Invalid connection string/);
+
+    assert.throws(() => Pg.parseConfig('postgre://sri:s3cret@localhost/test'), {message: 'Invalid connection string'});
   });
 });

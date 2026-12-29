@@ -51,5 +51,15 @@ test('Debug', skip, async t => {
     assert.match(output2.toString(), /SELECT 1 AS one/s);
   });
 
+  await t.test('Select (generated)', async () => {
+    const output = await captureOutput(
+      async () => {
+        await pg.select('pg_catalog.pg_tables', '*', null, {limit: 1});
+      },
+      {stderr: true, stdout: false}
+    );
+    assert.match(output.toString(), /SELECT \* FROM "pg_catalog"\."pg_tables" LIMIT \$1/s);
+  });
+
   await pg.end();
 });

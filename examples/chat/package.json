@@ -1,0 +1,11 @@
+{
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch index.js server",
+    "start": "NODE_ENV=production node index.js server -l http://*:8080"
+  },
+  "dependencies": {
+    "@mojojs/core": "^6.1.0",
+    "@mojojs/pg": "^3.0.0"
+  }
+}

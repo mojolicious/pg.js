@@ -35,9 +35,10 @@ easy.
 
 ### Examples
 
-This distribution also contains a great example you can use for inspiration. The well-structured
-[blog](https://github.com/mojolicious/pg.js/tree/main/examples/blog) application will show you how to apply the MVC
-design pattern in practice.
+This distribution also contains two great examples you can use for inspiration. The minimal
+[chat](https://github.com/mojolicious/pg.js/tree/main/examples/chat) application will show you how to scale WebSockets
+to multiple servers, and the well-structured [blog](https://github.com/mojolicious/pg.js/tree/main/examples/blog)
+application how to apply the MVC design pattern in practice.
 
 ### TypeScript
 
@@ -109,6 +110,51 @@ And if you want to do complex things like reusing the same placeholder in multip
 const results = await pg.rawQuery('SELECT * FROM users WHERE name = $1 AND login = $1', 'Sara');
 ```
 
+### Generating queries
+
+For simple queries there are also `select`, `insert`, `update` and `delete` methods, which generate the SQL from data
+structures. They are available for `pg` and `db` objects, and return the same results as all other queries.
+
+```js
+// INSERT INTO "users" ("name") VALUES ('Isabell') RETURNING "id"
+const {id} = (await pg.insert('users', {name: 'Isabell'}, {returning: 'id'})).first;
+
+// SELECT "id", "name" FROM "users" WHERE "name" LIKE 'I%' ORDER BY "id" DESC LIMIT 10
+const users = await pg.select('users', ['id', 'name'], {name: {like: 'I%'}}, {orderBy: {desc: 'id'}, limit: 10});
+
+// UPDATE "users" SET "name" = 'Belle' WHERE "id" = 1
+await pg.update('users', {name: 'Belle'}, {id});
+
+// DELETE FROM "users" WHERE "name" = 'Belle'
+await pg.delete('users', {name: 'Belle'});
+```
+
+That includes many PostgreSQL features, such as joins, upserts and bulk inserts.
+
+```js
+// SELECT * FROM "users" JOIN "posts" ON ("posts"."user_id" = "users"."id")
+await pg.select(['users', ['posts', 'user_id', 'id']]);
+
+// INSERT INTO "users" ("id", "name") VALUES (1, 'Sara') ON CONFLICT ("id") DO UPDATE SET "name" = 'Sara'
+await pg.insert('users', {id: 1, name: 'Sara'}, {onConflict: ['id', {name: 'Sara'}]});
+
+// INSERT INTO "users" ("name", "role") VALUES ('Daniel', 'admin'), ('Stefan', DEFAULT)
+await pg.insert('users', [{name: 'Daniel', role: 'admin'}, {name: 'Stefan'}]);
+```
+
+Arrays are stored as PostgreSQL arrays and objects as JSON, so to store an array as JSON use `JSON.stringify()`.
+
+Everything that can be generated is explained in the
+[tutorial](https://github.com/mojolicious/sql.js/blob/main/docs/Tutorial.md) for `@mojojs/sql`. Note that objects and
+arrays are operators and alternatives in conditions, so values from untrusted sources, like decoded JSON, need to be
+checked first. To change how SQL is generated, use the `abstract` option with your own generator.
+
+```js
+import {SQLGenerator} from '@mojojs/sql';
+
+const pg = new Pg('postgres://localhost/database', {abstract: new SQLGenerator({nameSep: ''})});
+```
+
 ### Transactions
 
 It's best to use `try`/`finally` blocks whenever you dequeue a connection with `pg.db()`, to ensure efficient resource
@@ -176,6 +222,13 @@ pg.migrations.fromString('-- 1 up\n...', {name: 'my_other_app'});
 await pg.migrations.fromDirectory(Path.currentFile().sibling('migrations'), {name: 'yet_another_app'});
 ```
 
+With the `autoMigrate` option, the database is migrated to the latest version automatically before the first query.
+
+```js
+const pg = new Pg('postgres://localhost/database', {autoMigrate: true});
+pg.migrations.fromString('-- 1 up\n...', {name: 'myapp'});
+```
+
 To store your individual migration steps in separate SQL files you can use a directory structure like this. These files
 do not require special comments, because the version and migration direction are contained in the file names.
 
@@ -220,6 +273,75 @@ db.on('notification', (message) => {
   console.log(`${message.channel}: ${message.payload}`);
 });
 await db.unlisten('bar');
+```
+
+Every database connection used like this is not available for anything else. So to share a single one between any number
+of subscribers, there is also `pg.pubsub`. Lost connections are replaced automatically.
+
+```js
+// Subscribe to a channel
+const callback = await pg.pubsub.listen('news', payload => {
+  console.log(`Received: ${payload}`);
+});
+
+// Notify a channel
+await pg.pubsub.notify('news', 'PostgreSQL rocks!');
+
+// Unsubscribe
+await pg.pubsub.unlisten('news', callback);
+
+// Send and receive data structures
+await pg.pubsub.json('users').listen('users', user => {
+  console.log(user.name);
+});
+await pg.pubsub.notify('users', {name: 'Sara'});
+```
+
+Instead of a callback, you can also use a subscription. Messages are kept in memory until you are ready for them, and
+leaving the loop closes the subscription.
+
+```js
+const sub = await pg.pubsub.subscribe('news');
+for await (const message of sub) {
+  console.log(`Received: ${message}`);
+  if (message === 'stop') break;
+}
+```
+
+Subscriptions can be closed with `sub.close()` or an `AbortSignal`, for example to forward messages to a WebSocket until
+the browser disconnects.
+
+```js
+app.websocket('/news', async ctx => {
+  const ws = await ctx.accept();
+  const ac = new AbortController();
+  ws.on('close', () => ac.abort());
+
+  const sub = await pg.pubsub.subscribe('news', {signal: ac.signal});
+  for await (const message of sub) await ws.send(message);
+});
+```
+
+PostgreSQL does not store notifications, so everything sent while the connection is lost will be missed. You can use the
+`reconnect` event to check for changes that might have happened in the meantime. Exceptions in callbacks are passed on
+to the `error` event.
+
+```js
+pg.pubsub.on('disconnect', () => console.warn('Connection lost'));
+pg.pubsub.on('reconnect', () => console.warn('Connection established'));
+pg.pubsub.on('error', error => console.error(error));
+```
+
+The shared connection is taken from the pool and stays in use until you call `pg.pubsub.reset()` or `pg.end()`, so the
+pool needs to allow for more than one.
+
+### Search path
+
+The schema search path for all new connections can be set with an option, or as part of the connection string.
+
+```js
+const pg = new Pg('postgres://localhost/database', {searchPath: ['myapp', 'public']});
+const pg = new Pg('postgres://localhost/database?search_path=myapp&search_path=public');
 ```
 
 ### Errors

@@ -37,6 +37,40 @@ test('Database', skip, async t => {
     await pg.end();
   });
 
+  await t.test('Lost connection', async () => {
+    const pg = new Pg(process.env.TEST_ONLINE);
+    const admin = new Pg(process.env.TEST_ONLINE);
+
+    const db = await pg.db();
+    await db.listen('dbtest_lost');
+    const messages = [];
+    const loop = (async () => {
+      for await (const message of db) messages.push(message);
+    })();
+    await admin.query`SELECT pg_terminate_backend(${await db.pid()})`;
+    await loop;
+    assert.deepEqual(messages, []);
+    await assert.rejects(async () => await db.query`SELECT 1`, {message: /not queryable/});
+    await db.release();
+    assert.equal(pg.pool.totalCount, 0);
+
+    await pg.end();
+
+    // Idle connection
+    const pg2 = new Pg(process.env.TEST_ONLINE, {allowExitOnIdle: false});
+    const db2 = await pg2.db();
+    const pid = await db2.pid();
+    await db2.release();
+    assert.equal(pg2.pool.idleCount, 1);
+    const removed = new Promise(resolve => pg2.pool.once('remove', resolve));
+    await admin.query`SELECT pg_terminate_backend(${pid})`;
+    await removed;
+    assert.deepEqual([...(await pg2.query`SELECT 1 AS one`)], [{one: 1}]);
+
+    await pg2.end();
+    await admin.end();
+  });
+
   await t.test('Backend process id', async () => {
     const pg = new Pg(process.env.TEST_ONLINE);
     const db = await pg.db();
@@ -316,6 +350,14 @@ test('Database', skip, async t => {
         /syntax error at or near "one".+Line 1: SELECT 1 A one.+\^ at.+database\.js line \d+/s
       );
 
+      await pg.end();
+    });
+
+    await t.test('Exception with context (concurrent)', async () => {
+      const pg = new Pg(process.env.TEST_ONLINE);
+      await assert.rejects(Promise.all([pg.query`SELECT 1 A one`]), {
+        message: /syntax error at or near "one".+Line 1: SELECT 1 A one/s
+      });
       await pg.end();
     });
 

@@ -1,6 +1,9 @@
+import type {Subscription} from './subscription.ts';
+import type {SQLGenerator} from '@mojojs/sql';
 import {Base} from './base.ts';
 import {Database} from './database.ts';
 import {Migrations} from './migrations.ts';
+import {PubSub} from './pubsub.ts';
 import {Results} from './results.ts';
 import {throwWithContext} from './util.ts';
 import {urlSplit} from '@mojojs/util';
@@ -9,11 +12,13 @@ import pg from 'pg';
 export type PgConfig = string | pg.PoolConfig | Pg;
 
 export interface PgOptions extends pg.PoolConfig {
-  verboseErrors?: boolean;
+  abstract?: SQLGenerator;
+  autoMigrate?: boolean;
   searchPath?: string[];
+  verboseErrors?: boolean;
 }
 
-export type {Database, Migrations, Results};
+export type {Database, Migrations, PubSub, Results, Subscription};
 
 const DEBUG = process.env.MOJO_PG_DEBUG === '1';
 
@@ -21,6 +26,10 @@ const DEBUG = process.env.MOJO_PG_DEBUG === '1';
  * PostgreSQL pool class.
  */
 export default class Pg extends Base {
+  /**
+   * Automatically migrate to the latest version with `migrations`, before the first connection is used.
+   */
+  autoMigrate = false;
   /**
    * PostgreSQL connection pool.
    */
@@ -34,8 +43,10 @@ export default class Pg extends Base {
    */
   verboseErrors = true;
 
-  _migrations: Migrations | undefined;
+  _autoMigration: Promise<void> | undefined;
   _doNotEnd = false;
+  _migrations: Migrations | undefined;
+  _pubsub: PubSub | undefined;
 
   constructor(config: PgConfig | undefined, options: PgOptions = {}) {
     super();
@@ -44,7 +55,9 @@ export default class Pg extends Base {
       this.pool = config.pool;
       this._doNotEnd = true;
     } else {
-      const poolConfig: pg.PoolConfig = {allowExitOnIdle: true, ...options, ...Pg.parseConfig(config)};
+      const parsedConfig = Pg.parseConfig(config);
+      if (parsedConfig?.searchPath !== undefined) this.searchPath = parsedConfig.searchPath;
+      const poolConfig: pg.PoolConfig = {allowExitOnIdle: true, ...options, ...parsedConfig};
       const onConnect = poolConfig.onConnect;
 
       // Awaited before the client is handed out, so the first query cannot overlap with "SET search_path"
@@ -57,8 +70,13 @@ export default class Pg extends Base {
       };
 
       this.pool = new pg.Pool(poolConfig);
+
+      // Idle connections that have been lost are already removed from the pool
+      this.pool.on('error', () => {});
     }
 
+    if (options.abstract !== undefined) this.abstract = options.abstract;
+    if (options.autoMigrate !== undefined) this.autoMigrate = options.autoMigrate;
     if (options.searchPath !== undefined) this.searchPath = options.searchPath;
     if (options.verboseErrors !== undefined) this.verboseErrors = options.verboseErrors;
 
@@ -74,14 +92,15 @@ export default class Pg extends Base {
    * Get database connection from pool.
    */
   async db(): Promise<Database> {
-    const client = await this.pool.connect();
-    return new Database(client, {verboseErrors: this.verboseErrors});
+    await this._migrateOnce();
+    return await this._db();
   }
 
   /**
    * Close all database connections in the pool.
    */
   async end(): Promise<void> {
+    if (this._pubsub !== undefined) await this._pubsub.reset();
     if (this._doNotEnd === false) await this.pool.end();
   }
 
@@ -96,13 +115,13 @@ export default class Pg extends Base {
   /**
    * Parse PostgreSQL connection URI.
    */
-  static parseConfig(config: string | pg.PoolConfig | undefined): pg.PoolConfig | undefined {
+  static parseConfig(config: string | PgOptions | undefined): PgOptions | undefined {
     if (typeof config !== 'string') return config;
-    const poolConfig: pg.PoolConfig = {};
+    const poolConfig: PgOptions = {};
 
     const url = urlSplit(config);
     if (url === null || (url.scheme !== 'postgres' && url.scheme !== 'postgresql')) {
-      throw new Error(`Invalid connection string: ${config}`);
+      throw new Error('Invalid connection string');
     }
 
     const authority = url.authority;
@@ -126,8 +145,18 @@ export default class Pg extends Base {
     const params = new URLSearchParams(url.query);
     const host = params.get('host');
     if (host !== null) poolConfig.host = host;
+    const searchPath = params.getAll('search_path');
+    if (searchPath.length > 0) poolConfig.searchPath = searchPath;
 
     return poolConfig;
+  }
+
+  /**
+   * Publish/Subscribe.
+   */
+  get pubsub(): PubSub {
+    if (this._pubsub === undefined) this._pubsub = new PubSub(this);
+    return this._pubsub;
   }
 
   /**
@@ -157,12 +186,11 @@ export default class Pg extends Base {
    */
   async rawQuery<T = any>(query: string | pg.QueryConfig, ...values: any[]): Promise<Results<T>> {
     if (typeof query === 'string') query = {text: query, values};
+    await this._migrateOnce();
     if (DEBUG === true) process.stderr.write(`\n${query.text}\n`);
 
     try {
-      const result = await this.pool.query(query);
-      const rows = result.rows;
-      return rows === undefined ? new Results(result.rowCount) : new Results(result.rowCount, ...rows);
+      return Results.fromResult<T>(await this.pool.query(query));
     } catch (error) {
       if (this.verboseErrors === true) throwWithContext(error, query);
       throw error;
@@ -175,5 +203,20 @@ export default class Pg extends Base {
   async tables(): Promise<string[]> {
     const db = await this.db();
     return await db.tables().finally(() => db.release());
+  }
+
+  async _db(): Promise<Database> {
+    const client = await this.pool.connect();
+    return new Database(client, {abstract: this.abstract, verboseErrors: this.verboseErrors});
+  }
+
+  // Everybody has to wait for the same migration, and the next one to come along tries again if it failed
+  async _migrateOnce(): Promise<void> {
+    if (this.autoMigrate === false) return;
+    this._autoMigration ??= this.migrations.migrate().catch(error => {
+      this._autoMigration = undefined;
+      throw error;
+    });
+    await this._autoMigration;
   }
 }

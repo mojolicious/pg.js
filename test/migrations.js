@@ -110,6 +110,87 @@ test('Migrations', skip, async t => {
     await pg2.end();
   });
 
+  await t.test('Migrate automatically', async () => {
+    const pg3 = new Pg(process.env.TEST_ONLINE, {autoMigrate: true, searchPath: ['mojo_migrations_test']});
+    pg3.migrations.fromString(
+      `-- 5 up
+       CREATE TABLE migration_test_six (foo TEXT);
+       -- 6 up
+       INSERT INTO migration_test_six VALUES ('works!');
+       -- 5 down
+       DROP TABLE migration_test_six;`,
+      {name: 'migrations_auto'}
+    );
+    assert.equal(await pg3.migrations.active(), 0);
+    const db = await pg3.db();
+    const all = await Promise.all([
+      db.select('migration_test_six'),
+      pg3.select('migration_test_six'),
+      pg3.query`SELECT * FROM migration_test_six`
+    ]);
+    assert.deepEqual(
+      all.map(results => [...results]),
+      [[{foo: 'works!'}], [{foo: 'works!'}], [{foo: 'works!'}]]
+    );
+    await db.release();
+    assert.equal(await pg3.migrations.active(), 6);
+    await pg3.migrations.migrate(0);
+    assert.equal((await pg3.tables()).includes('mojo_migrations_test.migration_test_six'), false);
+
+    // Concurrent queries with a shared connection pool
+    const pg4 = new Pg(pg3, {autoMigrate: true});
+    pg4.migrations.fromString('-- 1 up\nCREATE TABLE migration_test_seven (foo TEXT)', {name: 'migrations_auto2'});
+    const all2 = await Promise.all([1, 2, 3].map(() => pg4.query`SELECT * FROM migration_test_seven`));
+    assert.deepEqual(
+      all2.map(results => results.length),
+      [0, 0, 0]
+    );
+
+    // Try again after an error
+    const pg5 = new Pg(pg3, {autoMigrate: true});
+    pg5.migrations.fromString('-- 1 up\ndoes_not_exist', {name: 'migrations_auto3'});
+    await assert.rejects(pg5.query`SELECT 1`, {message: /does_not_exist/});
+    await assert.rejects(pg5.db(), {message: /does_not_exist/});
+    pg5.migrations.fromString('-- 1 up\nSELECT 1', {name: 'migrations_auto3'});
+    assert.deepEqual([...(await pg5.query`SELECT 1 AS one`)], [{one: 1}]);
+    assert.equal(await pg5.migrations.active(), 1);
+
+    await pg3.end();
+  });
+
+  await t.test('Concurrent first migrations', async () => {
+    await pg.query`DROP TABLE mojo_migrations`;
+    const pgs = [];
+    for (let i = 0; i < 5; i++) {
+      const pg = new Pg(process.env.TEST_ONLINE, {autoMigrate: true, searchPath: ['mojo_migrations_test']});
+      pg.migrations.fromString('-- 1 up\nSELECT 1', {name: 'migrations_first'});
+      pgs.push(pg);
+    }
+    await Promise.all(pgs.map(pg => pg.query`SELECT 1`));
+    assert.equal(await pgs[0].migrations.active(), 1);
+    await Promise.all(pgs.map(pg => pg.end()));
+  });
+
+  await t.test('Placeholder characters and missing semicolon', async () => {
+    const pg3 = new Pg(process.env.TEST_ONLINE, {searchPath: ['mojo_migrations_test']});
+    pg3.migrations.fromString(
+      `-- 1 up
+       CREATE FUNCTION migration_test_add_one(INT) RETURNS INT LANGUAGE SQL RETURN $1 + 1;
+       CREATE TABLE migration_test_eight AS SELECT '{"foo": 1}'::JSONB ? 'foo' AS foo
+       -- 1 down
+       DROP TABLE migration_test_eight;
+       DROP FUNCTION migration_test_add_one(INT)`,
+      {name: 'migrations_characters'}
+    );
+    await pg3.migrations.migrate();
+    assert.equal(await pg3.migrations.active(), 1);
+    assert.deepEqual([...(await pg3.query`SELECT * FROM migration_test_eight`)], [{foo: true}]);
+    assert.deepEqual([...(await pg3.query`SELECT migration_test_add_one(41) AS test`)], [{test: 42}]);
+    await pg3.migrations.migrate(0);
+    assert.equal(await pg3.migrations.active(), 0);
+    await pg3.end();
+  });
+
   await t.test('Unknown version', async () => {
     let result;
     try {

@@ -39,10 +39,10 @@ export function throwWithContext(error: any, query: QueryConfig): never {
     // Try to find the caller file and line
     const stack = new StackUtils().capture();
     if (stack.length > 2) {
-      const startFile = stack[1].getFileName();
+      const startDir = dirOf(stack[1].getFileName());
       for (let i = 2; i < stack.length; i++) {
         const file = stack[i].getFileName();
-        if (file !== undefined && /^node:/.test(file) === false && file !== startFile) {
+        if (file?.startsWith('file:') === true && dirOf(file) !== startDir) {
           const relative = new Path().relative(Path.fromFileURL(file));
           const line = stack[i].getLineNumber();
           pointer += ` at ${relative} line ${line}`;
@@ -55,4 +55,8 @@ export function throwWithContext(error: any, query: QueryConfig): never {
   }
 
   throw error;
+}
+
+function dirOf(file: string | undefined): string | undefined {
+  return file?.replace(/[^/]*$/, '');
 }

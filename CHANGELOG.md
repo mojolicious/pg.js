@@ -10,6 +10,30 @@ This package strictly follows [Semantic Versioning](https://semver.org).
   * Removed support for Node.js versions older than 22.19.
   * Backslashes in connection strings now have to be escaped as `%5C`, for example in passwords. An unescaped backslash
     ends the host, like in URLs.
+  * Lost database connections no longer cause an uncaught exception. Queries are still rejected, and `Database` objects
+    emit the `end` event. To be notified about lost idle connections, use `pg.pool.on('error', ...)`.
+
+### Features
+
+  * Added `delete()`, `insert()`, `select()` and `update()` methods to `Pg` and `Database` classes, to generate queries
+    from data structures with [@mojojs/sql](https://www.npmjs.com/package/@mojojs/sql). Including joins, upserts and
+    bulk inserts.
+  * Added `abstract` option and property to `Pg` class, to use a custom SQL generator.
+  * Added `pg.pubsub`, to share a single database connection between many subscribers, with automatic reconnect, JSON
+    support, and subscriptions that can be used with `for await`.
+  * Added `autoMigrate` option and property to `Pg` class.
+  * Added support for `search_path` in connection strings.
+  * Added `columns` property to `Results` class.
+
+### Bug Fixes
+
+  * Fixed a security issue where the error message for invalid connection strings contained the password.
+  * Fixed a bug where queries with a very large number of rows failed with `Maximum call stack size exceeded`.
+  * Fixed a bug where query errors were replaced with a `TypeError` for applications using CommonJS or `Promise.all()`.
+  * Fixed a bug where migrations could fail if multiple processes tried to create the `mojo_migrations` table at the
+    same time.
+  * Fixed a bug where migrations without a semicolon at the end were a syntax error.
+  * Fixed a bug where `db.release()` never released the connection if it was lost while listening for notifications.
 
 ## v2.0.1 (2026-10-24)
 

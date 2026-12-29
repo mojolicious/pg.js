@@ -1,3 +1,4 @@
+import type {SQLGenerator} from '@mojojs/sql';
 import type {Notification, PoolClient, QueryConfig} from 'pg';
 import {on} from 'node:events';
 import {Base} from './base.ts';
@@ -17,6 +18,7 @@ declare interface DatabaseEventEmitter {
 }
 
 interface DatabaseOptions {
+  abstract: SQLGenerator;
   verboseErrors: boolean;
 }
 
@@ -30,6 +32,9 @@ interface TablesResult {
 }
 
 const DEBUG = process.env.MOJO_PG_DEBUG === '1';
+
+// Lost connections are reported by the "end" event and rejected queries, there is no need to also crash the process
+const ignoreError = () => {};
 
 /**
  * PostgreSQL database connection class.
@@ -48,8 +53,10 @@ class Database extends Base implements DatabaseEventEmitter {
 
   constructor(client: PoolClient, options: DatabaseOptions) {
     super();
+    this.abstract = options.abstract;
     this.client = client;
     this.verboseErrors = options.verboseErrors;
+    client.on('error', ignoreError);
     client.on('end', () => this.emit('end'));
     client.on('notification', message => this.emit('notification', message));
   }
@@ -152,9 +159,7 @@ class Database extends Base implements DatabaseEventEmitter {
     if (DEBUG === true) process.stderr.write(`\n${query.text}\n`);
 
     try {
-      const result = await this.client.query(query);
-      const rows = result.rows;
-      return rows === undefined ? new Results(result.rowCount) : new Results(result.rowCount, ...rows);
+      return Results.fromResult<T>(await this.client.query(query));
     } catch (error) {
       if (this.verboseErrors === true) throwWithContext(error, query);
       throw error;
@@ -167,8 +172,12 @@ class Database extends Base implements DatabaseEventEmitter {
   async release(): Promise<void> {
     const client = this.client;
     ['end', 'notification'].forEach(event => client.removeAllListeners(event));
-    if (this._channels.length > 0) await this.unlisten();
-    client.release();
+
+    // A connection that might still be listening cannot be reused
+    let unlistenError: Error | undefined;
+    if (this._channels.length > 0) await this.unlisten().catch(error => (unlistenError = error));
+    client.off('error', ignoreError);
+    client.release(unlistenError);
   }
 
   /**

@@ -1,14 +1,31 @@
+import type {QueryResult} from 'pg';
+
+const kColumns = Symbol('kColumns');
 const kCount = Symbol('kCount');
 
 /**
  * PostgreSQL query result class.
  */
 export class Results<T> extends Array<T> {
+  [kColumns]: string[] = [];
   [kCount]: number | null = null;
 
-  constructor(count: number | null, ...values: any[]) {
-    super(...values);
-    this[kCount] = count;
+  /**
+   * Create results from a `pg` query result, which has no rows or fields if there was more than one statement.
+   */
+  static fromResult<T>(result: QueryResult): Results<T> {
+    const results = new Results<T>();
+    results[kColumns] = result.fields?.map(field => field.name) ?? [];
+    results[kCount] = result.rowCount;
+    for (const row of result.rows ?? []) results.push(row);
+    return results;
+  }
+
+  /**
+   * Get column names.
+   */
+  get columns(): string[] {
+    return this[kColumns];
   }
 
   /**

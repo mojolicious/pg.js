@@ -44,6 +44,24 @@ test('Results', skip, async t => {
     assert.deepEqual((await db.query`SHOW SERVER_VERSION`).count, null);
   });
 
+  await t.test('Columns', async () => {
+    assert.deepEqual((await db.query`SELECT * FROM results_test`).columns, ['id', 'name']);
+    assert.deepEqual((await pg.query`SELECT name FROM results_test WHERE id = 0`).columns, ['name']);
+    assert.deepEqual((await db.rawQuery({text: 'SELECT 1 AS one, 2 AS two', rowMode: 'array'})).columns, [
+      'one',
+      'two'
+    ]);
+    assert.deepEqual((await db.query`UPDATE results_test SET name = 'x' WHERE id = 0`).columns, []);
+    assert.deepEqual((await db.query`SELECT 1 AS one; SELECT 2 AS two`).columns, []);
+  });
+
+  await t.test('Many rows', async () => {
+    const results = await db.query`SELECT * FROM generate_series(1, 200000) AS num`;
+    assert.equal(results.count, 200000);
+    assert.equal(results.length, 200000);
+    assert.deepEqual(results.last, {num: 200000});
+  });
+
   await t.test('Shared connection cache', async () => {
     const pg2 = new Pg(pg);
 

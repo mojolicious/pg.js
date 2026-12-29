@@ -1,9 +1,10 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
 import Pg from '../src/pg.ts';
-import t from 'tap';
 
 const skip = process.env.TEST_ONLINE === undefined ? {skip: 'set TEST_ONLINE to enable this test'} : {};
 
-t.test('Results', skip, async t => {
+test('Results', skip, async t => {
   // Isolate tests
   const pg = new Pg(process.env.TEST_ONLINE, {searchPath: ['mojo_results_test']});
   const db = await pg.db();
@@ -19,43 +20,46 @@ t.test('Results', skip, async t => {
   await db.query`INSERT INTO results_test (name) VALUES (${'foo'})`;
   await db.query`INSERT INTO results_test (name) VALUES (${'bar'})`;
 
-  await t.test('Tables', async t => {
-    t.same((await db.tables()).includes('mojo_results_test.results_test'), true);
-    t.same((await db.tables()).includes('information_schema.tables'), false);
-    t.same((await db.tables()).includes('pg_catalog.pg_tables'), false);
+  await t.test('Tables', async () => {
+    assert.deepEqual((await db.tables()).includes('mojo_results_test.results_test'), true);
+    assert.deepEqual((await db.tables()).includes('information_schema.tables'), false);
+    assert.deepEqual((await db.tables()).includes('pg_catalog.pg_tables'), false);
   });
 
-  await t.test('Result methods', async t => {
-    t.same(await db.query`SELECT * FROM results_test`, [
-      {id: 1, name: 'foo'},
-      {id: 2, name: 'bar'}
-    ]);
-    t.same((await db.query`SELECT * FROM results_test`).first, {id: 1, name: 'foo'});
-    t.same((await db.query`SELECT * FROM results_test`).last, {id: 2, name: 'bar'});
-    t.same(await db.query`SELECT * FROM results_test WHERE name = ${'baz'}`, []);
-    t.same((await db.query`SELECT * FROM results_test WHERE name = ${'baz'}`).first, undefined);
-    t.same((await db.query`SELECT * FROM results_test WHERE name = ${'baz'}`).last, undefined);
-    t.same(await db.query`SELECT * FROM results_test WHERE name = ${'bar'}`, [{id: 2, name: 'bar'}]);
-    t.same((await db.query`SELECT * FROM results_test`).count, 2);
-    t.same((await db.query`SHOW SERVER_VERSION`).count, null);
+  await t.test('Result methods', async () => {
+    assert.deepEqual(
+      [...(await db.query`SELECT * FROM results_test`)],
+      [
+        {id: 1, name: 'foo'},
+        {id: 2, name: 'bar'}
+      ]
+    );
+    assert.deepEqual((await db.query`SELECT * FROM results_test`).first, {id: 1, name: 'foo'});
+    assert.deepEqual((await db.query`SELECT * FROM results_test`).last, {id: 2, name: 'bar'});
+    assert.deepEqual([...(await db.query`SELECT * FROM results_test WHERE name = ${'baz'}`)], []);
+    assert.deepEqual((await db.query`SELECT * FROM results_test WHERE name = ${'baz'}`).first, undefined);
+    assert.deepEqual((await db.query`SELECT * FROM results_test WHERE name = ${'baz'}`).last, undefined);
+    assert.deepEqual([...(await db.query`SELECT * FROM results_test WHERE name = ${'bar'}`)], [{id: 2, name: 'bar'}]);
+    assert.deepEqual((await db.query`SELECT * FROM results_test`).count, 2);
+    assert.deepEqual((await db.query`SHOW SERVER_VERSION`).count, null);
   });
 
   await t.test('Shared connection cache', async () => {
     const pg2 = new Pg(pg);
 
     const db = await pg2.db();
-    t.same((await db.query`SELECT * FROM results_test`).first, {id: 1, name: 'foo'});
-    t.same((await db.query`SELECT * FROM results_test`).last, {id: 2, name: 'bar'});
+    assert.deepEqual((await db.query`SELECT * FROM results_test`).first, {id: 1, name: 'foo'});
+    assert.deepEqual((await db.query`SELECT * FROM results_test`).last, {id: 2, name: 'bar'});
     await db.release();
 
     await pg2.end();
   });
 
-  await t.test('JSON', async t => {
-    t.same((await db.query`SELECT ${{bar: 'baz'}}::JSON AS foo`).first, {foo: {bar: 'baz'}});
+  await t.test('JSON', async () => {
+    assert.deepEqual((await db.query`SELECT ${{bar: 'baz'}}::JSON AS foo`).first, {foo: {bar: 'baz'}});
   });
 
-  await t.test('Transactions', async t => {
+  await t.test('Transactions', async () => {
     const tx = await db.begin();
     try {
       await db.query`INSERT INTO results_test (name) VALUES ('tx1')`;
@@ -64,10 +68,13 @@ t.test('Results', skip, async t => {
     } finally {
       await tx.rollback();
     }
-    t.same(await db.query`SELECT * FROM results_test WHERE name = ${'tx1'}`, [
-      {id: 3, name: 'tx1'},
-      {id: 4, name: 'tx1'}
-    ]);
+    assert.deepEqual(
+      [...(await db.query`SELECT * FROM results_test WHERE name = ${'tx1'}`)],
+      [
+        {id: 3, name: 'tx1'},
+        {id: 4, name: 'tx1'}
+      ]
+    );
 
     const tx2 = await db.begin();
     try {
@@ -76,10 +83,13 @@ t.test('Results', skip, async t => {
     } finally {
       await tx2.rollback();
     }
-    t.same(await db.query`SELECT * FROM results_test WHERE name = ${'tx1'}`, [
-      {id: 3, name: 'tx1'},
-      {id: 4, name: 'tx1'}
-    ]);
+    assert.deepEqual(
+      [...(await db.query`SELECT * FROM results_test WHERE name = ${'tx1'}`)],
+      [
+        {id: 3, name: 'tx1'},
+        {id: 4, name: 'tx1'}
+      ]
+    );
 
     let result;
     const tx3 = await db.begin();
@@ -93,11 +103,14 @@ t.test('Results', skip, async t => {
     } finally {
       await tx3.rollback();
     }
-    t.match(result.message, /does_not_exist/);
-    t.same(await db.query`SELECT * FROM results_test WHERE name = ${'tx1'}`, [
-      {id: 3, name: 'tx1'},
-      {id: 4, name: 'tx1'}
-    ]);
+    assert.match(result.message, /does_not_exist/);
+    assert.deepEqual(
+      [...(await db.query`SELECT * FROM results_test WHERE name = ${'tx1'}`)],
+      [
+        {id: 3, name: 'tx1'},
+        {id: 4, name: 'tx1'}
+      ]
+    );
   });
 
   // Clean up once we are done

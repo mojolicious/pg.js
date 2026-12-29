@@ -1,10 +1,10 @@
+import test from 'node:test';
 import {app} from '../index.js';
 import Pg from '@mojojs/pg';
-import t from 'tap';
 
 const skip = process.env.TEST_ONLINE === undefined ? {skip: 'set TEST_ONLINE to enable this test'} : {};
 
-t.test('Blog', skip, async t => {
+test('Blog', skip, async t => {
   // Isolate tests
   const pg = new Pg(process.env.TEST_ONLINE, {searchPath: ['blog_test']});
   await pg.query`DROP SCHEMA IF EXISTS blog_test CASCADE`;
@@ -12,7 +12,8 @@ t.test('Blog', skip, async t => {
 
   app.models.pg = pg;
 
-  const ua = await app.newTestUserAgent({tap: t, maxRedirects: 10});
+  const ua = await app.newTestUserAgent({maxRedirects: 10});
+  t.after(() => ua.stop());
 
   await t.test('No posts yet', async () => {
     (await ua.getOk('/'))
@@ -71,8 +72,6 @@ t.test('Blog', skip, async t => {
   await t.test('Delete the post', async () => {
     (await ua.postOk('/posts/1?_method=DELETE')).statusIs(200).textLike('title', /Blog/).elementExistsNot('h2');
   });
-
-  await ua.stop();
 
   // Clean up once we are done
   await pg.query`DROP SCHEMA blog_test CASCADE`;

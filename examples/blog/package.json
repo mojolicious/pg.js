@@ -1,16 +1,12 @@
 {
   "type": "module",
   "scripts": {
-    "dev": "npx nodemon index.js server",
+    "dev": "node --watch index.js server",
     "start": "NODE_ENV=production node index.js server -l http://*:8080",
-    "test": "tap --disable-coverage --allow-empty-coverage test/*.js"
+    "test": "node --test test/*.js"
   },
   "dependencies": {
-    "@mojojs/core": "^1.25.0",
-    "@mojojs/pg": "^1.0.0"
-  },
-  "devDependencies": {
-    "nodemon": "^2.0.20",
-    "tap": "^18.5.0"
+    "@mojojs/core": "^6.1.0",
+    "@mojojs/pg": "^3.0.0"
   }
 }

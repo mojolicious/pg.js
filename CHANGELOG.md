@@ -3,6 +3,14 @@
 
 This package strictly follows [Semantic Versioning](https://semver.org).
 
+## v3.0.0 (unreleased)
+
+### Breaking Changes
+
+  * Removed support for Node.js versions older than 22.19.
+  * Backslashes in connection strings now have to be escaped as `%5C`, for example in passwords. An unescaped backslash
+    ends the host, like in URLs.
+
 ## v2.0.1 (2026-10-24)
 
 ### Bug Fixes

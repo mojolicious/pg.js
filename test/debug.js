@@ -1,23 +1,24 @@
 process.env.MOJO_PG_DEBUG = '1';
 
+import assert from 'node:assert/strict';
+import test from 'node:test';
 import {captureOutput} from '@mojojs/util';
-import t from 'tap';
 
 const {default: Pg} = await import('../src/pg.ts');
 
 const skip = process.env.TEST_ONLINE === undefined ? {skip: 'set TEST_ONLINE to enable this test'} : {};
 
-t.test('Debug', skip, async t => {
+test('Debug', skip, async t => {
   const pg = new Pg(process.env.TEST_ONLINE);
 
-  await t.test('Select (ad-hoc query)', async t => {
+  await t.test('Select (ad-hoc query)', async () => {
     const output = await captureOutput(
       async () => {
         await pg.query`SELECT 1 AS one`;
       },
       {stderr: true, stdout: false}
     );
-    t.match(output.toString(), /SELECT 1 AS one/s);
+    assert.match(output.toString(), /SELECT 1 AS one/s);
 
     const output2 = await captureOutput(
       async () => {
@@ -25,10 +26,10 @@ t.test('Debug', skip, async t => {
       },
       {stderr: true, stdout: false}
     );
-    t.match(output2.toString(), /SELECT 2 AS two/s);
+    assert.match(output2.toString(), /SELECT 2 AS two/s);
   });
 
-  await t.test('Select (with database object)', async t => {
+  await t.test('Select (with database object)', async () => {
     const output = await captureOutput(
       async () => {
         const db = await pg.db();
@@ -37,7 +38,7 @@ t.test('Debug', skip, async t => {
       },
       {stderr: true, stdout: false}
     );
-    t.match(output.toString(), /SELECT 2 AS two/s);
+    assert.match(output.toString(), /SELECT 2 AS two/s);
 
     const output2 = await captureOutput(
       async () => {
@@ -47,7 +48,7 @@ t.test('Debug', skip, async t => {
       },
       {stderr: true, stdout: false}
     );
-    t.match(output2.toString(), /SELECT 1 AS one/s);
+    assert.match(output2.toString(), /SELECT 1 AS one/s);
   });
 
   await pg.end();

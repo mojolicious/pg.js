@@ -1,4 +1,4 @@
-import t from 'tap';
+import test from 'node:test';
 
 const skip = process.env.TEST_ONLINE === undefined ? {skip: 'set TEST_ONLINE to enable this test'} : {};
 
@@ -6,7 +6,7 @@ const skip = process.env.TEST_ONLINE === undefined ? {skip: 'set TEST_ONLINE to 
 const skipUsing =
   parseInt(process.versions.node) < 24 ? {skip: 'explicit resource management requires Node.js 24'} : {};
 
-t.test('Results', {...skip, ...skipUsing}, async t => {
+test('Results', {...skip, ...skipUsing}, async t => {
   const {default: resultsTests} = await import('./support/results.ts');
   await resultsTests(t);
 });

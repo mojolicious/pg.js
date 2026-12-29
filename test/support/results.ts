@@ -1,4 +1,5 @@
-import type {Test} from 'tap';
+import type {TestContext} from 'node:test';
+import assert from 'node:assert/strict';
 import Pg from '../../src/pg.ts';
 
 interface TestRecord {
@@ -6,7 +7,7 @@ interface TestRecord {
   name: string;
 }
 
-export default async function resultsTests(t: Test): Promise<void> {
+export default async function resultsTests(t: TestContext): Promise<void> {
   // Isolate tests
   await using pg = new Pg(process.env.TEST_ONLINE, {searchPath: ['mojo_ts_results_test']});
   await using db = await pg.db();
@@ -22,16 +23,19 @@ export default async function resultsTests(t: Test): Promise<void> {
   await db.query`INSERT INTO results_test (name) VALUES (${'foo'})`;
   await db.query`INSERT INTO results_test (name) VALUES (${'bar'})`;
 
-  await t.test('Result methods', async t => {
-    t.same(await db.query<TestRecord>`SELECT * FROM results_test`, [
-      {id: 1, name: 'foo'},
-      {id: 2, name: 'bar'}
-    ]);
-    t.same((await db.query<TestRecord>`SELECT * FROM results_test`).first, {id: 1, name: 'foo'});
-    t.same((await db.query<TestRecord>`SELECT * FROM results_test`).count, 2);
+  await t.test('Result methods', async () => {
+    assert.deepEqual(
+      [...(await db.query<TestRecord>`SELECT * FROM results_test`)],
+      [
+        {id: 1, name: 'foo'},
+        {id: 2, name: 'bar'}
+      ]
+    );
+    assert.deepEqual((await db.query<TestRecord>`SELECT * FROM results_test`).first, {id: 1, name: 'foo'});
+    assert.deepEqual((await db.query<TestRecord>`SELECT * FROM results_test`).count, 2);
   });
 
-  await t.test('Transactions', async t => {
+  await t.test('Transactions', async () => {
     let result;
     try {
       await using tx = await db.begin();
@@ -41,11 +45,14 @@ export default async function resultsTests(t: Test): Promise<void> {
     } catch (error) {
       result = error;
     }
-    t.same(result, undefined);
-    t.same(await db.query<TestRecord>`SELECT * FROM results_test WHERE name = ${'tx1'}`, [
-      {id: 3, name: 'tx1'},
-      {id: 4, name: 'tx1'}
-    ]);
+    assert.deepEqual(result, undefined);
+    assert.deepEqual(
+      [...(await db.query<TestRecord>`SELECT * FROM results_test WHERE name = ${'tx1'}`)],
+      [
+        {id: 3, name: 'tx1'},
+        {id: 4, name: 'tx1'}
+      ]
+    );
 
     try {
       await using tx2 = await db.begin();
@@ -56,11 +63,14 @@ export default async function resultsTests(t: Test): Promise<void> {
     } catch (error) {
       result = error;
     }
-    t.match(result.message, /does_not_exist/);
-    t.same(await db.query<TestRecord>`SELECT * FROM results_test WHERE name = ${'tx1'}`, [
-      {id: 3, name: 'tx1'},
-      {id: 4, name: 'tx1'}
-    ]);
+    assert.match(result.message, /does_not_exist/);
+    assert.deepEqual(
+      [...(await db.query<TestRecord>`SELECT * FROM results_test WHERE name = ${'tx1'}`)],
+      [
+        {id: 3, name: 'tx1'},
+        {id: 4, name: 'tx1'}
+      ]
+    );
   });
 
   // Clean up once we are done
